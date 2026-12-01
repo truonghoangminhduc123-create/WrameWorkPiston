@@ -1,4 +1,4 @@
-import {parseAllUrls} from "./html.js";
+import {parseSearchResults} from "./html.js";
 
 const UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const MAX_HTML=180000;
@@ -111,7 +111,7 @@ async function searchInstance(instance,query,deadline){
    .replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim().slice(0,80);
   const challenge=/anubis|captcha|verify you are human|bot detection|access denied|making sure.{0,40}not to be a bot|oh noes/i.test(html.slice(0,20000));
   // Never expose anti-bot/challenge navigation links as search results.
-  const urls=challenge?[]:parseAllUrls(html,meta.url||url,"searx",1000);
+  const urls=challenge?[]:parseSearchResults(html,"searx",meta.url||url,20);
   return{
    name:instance.origin,
    urls,
