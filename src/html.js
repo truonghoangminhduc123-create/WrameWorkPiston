@@ -11,43 +11,65 @@ function attr(tag,name){const re=new RegExp("\\b"+name+"\\s*=\\s*([\"'])(.*?)\\1
 function resultBlocks(html){const blocks=[];const re=/<(article|div)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi;let m;while((m=re.exec(html))){if(/\bresult(?:[-_\s]|$)/i.test(attr("<x "+m[2]+">","class")))blocks.push(m[0]);}return blocks;}
 export function parseSearchResults(html,source,base,limit=10){
  const out=[],seen=new Set();
+ const add=(raw)=>addUrl(out,seen,raw,base,source);
  if(source==="duckduckgo"){
-  const re=/<a\\b[^>]*>/gi;let m;
-  while((m=re.exec(html))&&out.length<limit){const tag=m[0],cls=attr(tag,"class");if(!/(^|\\s)result__a(\\s|$)/.test(cls))continue;addUrl(out,seen,attr(tag,"href"),base,source);}
- }else if(source==="searx"){
-  // SearXNG normally renders one <article> per result. Avoid the old
-  // nested-div regex: it could truncate a card before its result link.
-  const articles=String(html).match(/<article\\b[^>]*>[\\s\\S]*?<\\/article\\s*>/gi)??[];
-  for(const block of articles){
-   const anchors=block.match(/<a\\b[^>]*>/gi)??[];
-   let href="";
-   // Prefer SearXNG's canonical result URL, then its title link.
-   for(const a of anchors){const cls=attr(a,"class");if(/\\b(?:url_header|result_url|result_header)\\b/i.test(cls)){href=attr(a,"href");if(href)break;}}
-   if(!href){
-    const heading=block.match(/<h[1-6]\\b[^>]*>[\\s\\S]*?<\\/h[1-6]\\s*>/i)?.[0]??"";
-    const a=heading.match(/<a\\b[^>]*>/i)?.[0];if(a)href=attr(a,"href");
-   }
-   // Some themes omit the expected classes/headings; use the first
-   // external link inside the article as a conservative fallback.
-   if(!href){for(const a of anchors){const candidate=attr(a,"href");if(candidate&&cleanUrl(candidate,base,source)){href=candidate;break;}}}
-   addUrl(out,seen,href,base,source);if(out.length>=limit)break;
+  const tags=String(html).match(/<a\b[^>]*>/gi)??[];
+  for(const tag of tags){
+   if(!/(^|\s)result__a(\s|$)/i.test(attr(tag,"class")))continue;
+   add(attr(tag,"href"));
+   if(out.length>=limit)break;
   }
-  // Alternate SearXNG themes may use result containers other than <article>.
-  // Only use heading links as fallback, never page-wide navigation/footer links.
+ }else if(source==="searx"){
+  // Standard SearXNG result cards are article elements.
+  const articles=String(html).match(/<article\b[^>]*>[\s\S]*?<\/article\s*>/gi)??[];
+  for(const block of articles){
+   const tags=block.match(/<a\b[^>]*>/gi)??[];
+   let href="";
+   for(const tag of tags){
+    const cls=attr(tag,"class");
+    if(/\b(url_header|result_url|result_header)\b/i.test(cls)){
+     href=attr(tag,"href");
+     if(href)break;
+    }
+   }
+   if(!href){
+    const heading=block.match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/i)?.[0]??"";
+    const tag=heading.match(/<a\b[^>]*>/i)?.[0];
+    if(tag)href=attr(tag,"href");
+   }
+   if(!href){
+    for(const tag of tags){
+     const candidate=attr(tag,"href");
+     if(candidate&&cleanUrl(candidate,base,source)){href=candidate;break;}
+    }
+   }
+   add(href);
+   if(out.length>=limit)break;
+  }
+  // Theme fallback: links inside headings only, not navigation/footer links.
   if(!out.length){
-   const headings=String(html).match(/<h[1-6]\\b[^>]*>[\\s\\S]*?<\\/h[1-6]\\s*>/gi)??[];
+   const headings=String(html).match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/gi)??[];
    for(const heading of headings){
-    const a=heading.match(/<a\\b[^>]*>/i)?.[0];
-    if(a)addUrl(out,seen,attr(a,"href"),base,source);
+    const tag=heading.match(/<a\b[^>]*>/i)?.[0];
+    if(tag)add(attr(tag,"href"));
     if(out.length>=limit)break;
    }
   }
  }else if(source==="bing"){
-  const re=/<li\\b[^>]*class=["'][^"']*\\bb_algo\\b[^"']*["'][^>]*>([\\s\\S]*?)<\\/li\\s*>/gi;let m;
-  while((m=re.exec(html))&&out.length<limit){const heading=m[1].match(/<h[1-6]\\b[^>]*>([\\s\\S]*?)<\\/h[1-6]\\s*>/i)?.[1]??"";const a=heading.match(/<a\\b[^>]*>/i)?.[0];if(a)addUrl(out,seen,attr(a,"href"),base,source);}
+  const cards=String(html).match(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>[\s\S]*?<\/li\s*>/gi)??[];
+  for(const card of cards){
+   const heading=card.match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/i)?.[0]??"";
+   const tag=heading.match(/<a\b[^>]*>/i)?.[0];
+   if(tag)add(attr(tag,"href"));
+   if(out.length>=limit)break;
+  }
  }else{
-  const re=/<a\\b[^>]*>/gi;let m;
-  while((m=re.exec(html))&&out.length<limit){const tag=m[0];const tail=html.slice(re.lastIndex,re.lastIndex+1200);if(!/<h[1-6]\\b/i.test(tail.slice(0,300)))continue;addUrl(out,seen,attr(tag,"href"),base,source);}
+  const tags=String(html).match(/<a\b[^>]*>/gi)??[];
+  for(const tag of tags){
+   if(!/<h[1-6]\b/i.test(String(html).slice(String(html).indexOf(tag),String(html).indexOf(tag)+400)))continue;
+   add(attr(tag,"href"));
+   if(out.length>=limit)break;
+  }
  }
  return out;
 }
