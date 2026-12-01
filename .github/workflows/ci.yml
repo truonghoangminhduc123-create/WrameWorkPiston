@@ -28,3 +28,21 @@ jobs:
         run: npm test
       - name: Build container image
         run: docker build --tag wrameworkpiston:ci .
+      - name: Smoke test built container and POST /api
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --rm --name wrameworkpiston-ci -p 18080:8080 wrameworkpiston:ci
+          trap 'docker stop wrameworkpiston-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:18080/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:18080/health
+          response="$(curl --fail --silent http://127.0.0.1:18080/api \
+            -H 'content-type: application/json' \
+            -d '{"type":1,"command":"return 6 * 7;"}')"
+          echo "$response"
+          node -e 'const x=JSON.parse(process.argv[1]); if (!x.ok || x.result !== 42) process.exit(1)' "$response"
