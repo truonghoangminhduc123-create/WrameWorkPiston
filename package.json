@@ -1,20 +1,17 @@
 {
-  "name": "wrameworkpiston",
-  "version": "1.0.0",
+  "name": "wramework-read-tool",
+  "version": "2.0.0",
   "private": false,
-  "description": "A lightweight HTTP JavaScript execution service powered by QuickJS.",
+  "description": "Cloudflare Worker search and read tool for AI agents.",
   "type": "module",
-  "engines": {
-    "node": ">=22"
-  },
   "scripts": {
-    "start": "node worker.js",
+    "build": "esbuild src/index.js --bundle --format=esm --platform=browser --target=es2022 --outfile=worker.js",
+    "check": "node --check src/index.js && node --check src/search.js && node --check src/read.js && node --check src/html.js && node --check src/security.js",
     "test": "node --test",
-    "check": "node --check src/server.js && node --check src/sandbox.js && node --check src/security.js"
+    "ci": "npm run check && npm test && npm run build"
   },
-  "dependencies": {
-    "ipaddr.js": "2.2.0",
-    "quickjs-emscripten": "0.32.0",
-    "undici": "7.12.0"
+  "devDependencies": {
+    "@cloudflare/puppeteer": "2.0.0",
+    "esbuild": "0.27.0"
   }
 }
