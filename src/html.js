@@ -14,10 +14,11 @@ export function parseSearchResults(html,source,base,limit=10){
  const add=(raw)=>addUrl(out,seen,raw,base,source);
  const text=String(html);
  const tags=text.match(/<a\b[^>]*>/gi)??[];
- if(source==="duckduckgo"){
+ if(source==="duckduckgo"||source==="duckduckgo-lite"){
   for(const tag of tags){
    const cls=attr(tag,"class");
-   if(!/(^|\s)result__a(\s|$)/i.test(cls))continue;
+   const wanted=source==="duckduckgo"?/(^|\s)result__a(\s|$)/i.test(cls):/(^|\s)(result-link|result__a)(\s|$)/i.test(cls);
+   if(!wanted)continue;
    add(attr(tag,"href"));
    if(out.length>=limit)break;
   }
