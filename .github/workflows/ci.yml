@@ -1,48 +1,38 @@
-name: CI
+name: Build Worker
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test-and-build:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-      - name: Syntax check
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - name: Check source
         run: npm run check
-      - name: Integration test (includes a real POST /api request)
+      - name: Run tests
         run: npm test
-      - name: Build container image
-        run: docker build --tag wrameworkpiston:ci .
-      - name: Smoke test built container and POST /api
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker run --detach --rm --name wrameworkpiston-ci -p 18080:8080 wrameworkpiston:ci
-          trap 'docker stop wrameworkpiston-ci >/dev/null 2>&1 || true' EXIT
-          for attempt in {1..30}; do
-            if curl --fail --silent http://127.0.0.1:18080/health >/dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          curl --fail --silent http://127.0.0.1:18080/health
-          response="$(curl --fail --silent http://127.0.0.1:18080/api \
-            -H 'content-type: application/json' \
-            -d '{"type":1,"command":"return 6 * 7;"}')"
-          echo "$response"
-          node -e 'const x=JSON.parse(process.argv[1]); if (!x.ok || x.result !== 42) process.exit(1)' "$response"
+      - name: Bundle single worker.js
+        run: npm run build
+      - name: Verify bundle
+        run: test -s worker.js && node --check worker.js
+      - name: Upload Worker artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wramework-read-tool-worker
+          path: worker.js
+          if-no-files-found: error
+          retention-days: 14
