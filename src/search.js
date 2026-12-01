@@ -2,7 +2,7 @@ import {parseAllUrls} from "./html.js";
 
 const UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const MAX_HTML=180000;
-const MAX_INSTANCES=49;
+const MAX_INSTANCES=10;
 
 async function fetchHtml(url,deadline,maxBytes=MAX_HTML,meta=null,redirect="follow"){
  const remain=deadline-Date.now();
