@@ -12,22 +12,42 @@ function resultBlocks(html){const blocks=[];const re=/<(article|div)\b([^>]*)>([
 export function parseSearchResults(html,source,base,limit=10){
  const out=[],seen=new Set();
  if(source==="duckduckgo"){
-  const re=/<a\b[^>]*>/gi;let m;
-  while((m=re.exec(html))&&out.length<limit){const tag=m[0],cls=attr(tag,"class");if(!/(^|\s)result__a(\s|$)/.test(cls))continue;addUrl(out,seen,attr(tag,"href"),base,source);}
+  const re=/<a\\b[^>]*>/gi;let m;
+  while((m=re.exec(html))&&out.length<limit){const tag=m[0],cls=attr(tag,"class");if(!/(^|\\s)result__a(\\s|$)/.test(cls))continue;addUrl(out,seen,attr(tag,"href"),base,source);}
  }else if(source==="searx"){
-  for(const block of resultBlocks(html)){
-   const anchors=block.match(/<a\b[^>]*>/gi)??[];
+  // SearXNG normally renders one <article> per result. Avoid the old
+  // nested-div regex: it could truncate a card before its result link.
+  const articles=String(html).match(/<article\\b[^>]*>[\\s\\S]*?<\\/article\\s*>/gi)??[];
+  for(const block of articles){
+   const anchors=block.match(/<a\\b[^>]*>/gi)??[];
    let href="";
-   for(const a of anchors){const cls=attr(a,"class");if(/\b(?:url_header|result_url|result_header)\b/i.test(cls)){href=attr(a,"href");if(href)break;}}
-   if(!href){const heading=block.match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/i)?.[0]??"";const a=heading.match(/<a\b[^>]*>/i)?.[0];if(a)href=attr(a,"href");}
+   // Prefer SearXNG's canonical result URL, then its title link.
+   for(const a of anchors){const cls=attr(a,"class");if(/\\b(?:url_header|result_url|result_header)\\b/i.test(cls)){href=attr(a,"href");if(href)break;}}
+   if(!href){
+    const heading=block.match(/<h[1-6]\\b[^>]*>[\\s\\S]*?<\\/h[1-6]\\s*>/i)?.[0]??"";
+    const a=heading.match(/<a\\b[^>]*>/i)?.[0];if(a)href=attr(a,"href");
+   }
+   // Some themes omit the expected classes/headings; use the first
+   // external link inside the article as a conservative fallback.
+   if(!href){for(const a of anchors){const candidate=attr(a,"href");if(candidate&&cleanUrl(candidate,base,source)){href=candidate;break;}}}
    addUrl(out,seen,href,base,source);if(out.length>=limit)break;
   }
+  // Alternate SearXNG themes may use result containers other than <article>.
+  // Only use heading links as fallback, never page-wide navigation/footer links.
+  if(!out.length){
+   const headings=String(html).match(/<h[1-6]\\b[^>]*>[\\s\\S]*?<\\/h[1-6]\\s*>/gi)??[];
+   for(const heading of headings){
+    const a=heading.match(/<a\\b[^>]*>/i)?.[0];
+    if(a)addUrl(out,seen,attr(a,"href"),base,source);
+    if(out.length>=limit)break;
+   }
+  }
  }else if(source==="bing"){
-  const re=/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>([\s\S]*?)<\/li\s*>/gi;let m;
-  while((m=re.exec(html))&&out.length<limit){const heading=m[1].match(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]\s*>/i)?.[1]??"";const a=heading.match(/<a\b[^>]*>/i)?.[0];if(a)addUrl(out,seen,attr(a,"href"),base,source);}
+  const re=/<li\\b[^>]*class=["'][^"']*\\bb_algo\\b[^"']*["'][^>]*>([\\s\\S]*?)<\\/li\\s*>/gi;let m;
+  while((m=re.exec(html))&&out.length<limit){const heading=m[1].match(/<h[1-6]\\b[^>]*>([\\s\\S]*?)<\\/h[1-6]\\s*>/i)?.[1]??"";const a=heading.match(/<a\\b[^>]*>/i)?.[0];if(a)addUrl(out,seen,attr(a,"href"),base,source);}
  }else{
-  const re=/<a\b[^>]*>/gi;let m;
-  while((m=re.exec(html))&&out.length<limit){const tag=m[0];const tail=html.slice(re.lastIndex,re.lastIndex+1200);if(!/<h[1-6]\b/i.test(tail.slice(0,300)))continue;addUrl(out,seen,attr(tag,"href"),base,source);}
+  const re=/<a\\b[^>]*>/gi;let m;
+  while((m=re.exec(html))&&out.length<limit){const tag=m[0];const tail=html.slice(re.lastIndex,re.lastIndex+1200);if(!/<h[1-6]\\b/i.test(tail.slice(0,300)))continue;addUrl(out,seen,attr(tag,"href"),base,source);}
  }
  return out;
 }
