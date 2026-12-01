@@ -64,7 +64,7 @@ function makeSearchUrl(origin,query){
 async function discoverInstances(deadline){
  const meta={};
  try{
-  const raw=await fetchHtml("https://searx.space/data/instances.json",deadline,2000000,meta);
+  const raw=await fetchHtml("https://searx.space/data/instances.json",deadline,2000000,meta,"manual");
   const data=JSON.parse(raw);
   const all=data.instances||{};
   const candidates=Object.entries(all).map(([origin,info])=>{
@@ -107,7 +107,7 @@ async function searchInstance(instance,query,deadline){
  try{
   // Manual redirects avoid extra external subrequests on Cloudflare Workers Free.
   const html=await fetchHtml(url,deadline,MAX_HTML,meta,"manual");
-  const urls=parseAllUrls(html,meta.url||url,"searx",250);
+  const urls=parseAllUrls(html,meta.url||url,"searx",1000);
   const title=(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]||"")
    .replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim().slice(0,80);
   const challenge=/anubis|captcha|verify you are human|bot detection|access denied/i.test(html.slice(0,12000));
