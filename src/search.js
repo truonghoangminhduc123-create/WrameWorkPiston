@@ -105,18 +105,19 @@ async function searchInstance(instance,query,deadline){
  const meta={};
  const url=makeSearchUrl(instance.origin,query);
  try{
-  // Manual redirects avoid extra external subrequests on Cloudflare Workers Free.
-  const html=await fetchHtml(url,deadline,MAX_HTML,meta,"manual");
-  const urls=parseAllUrls(html,meta.url||url,"searx",1000);
+  // Follow canonical redirects so the actual SearXNG HTML interface is fetched.
+  const html=await fetchHtml(url,deadline,MAX_HTML,meta,"follow");
   const title=(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]||"")
    .replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim().slice(0,80);
-  const challenge=/anubis|captcha|verify you are human|bot detection|access denied/i.test(html.slice(0,12000));
+  const challenge=/anubis|captcha|verify you are human|bot detection|access denied|making sure.{0,40}not to be a bot|oh noes/i.test(html.slice(0,20000));
+  // Never expose anti-bot/challenge navigation links as search results.
+  const urls=challenge?[]:parseAllUrls(html,meta.url||url,"searx",1000);
   return{
    name:instance.origin,
    urls,
    error:"",
    diag:"HTTP "+meta.status+" | "+meta.bytes+" bytes | "+(title||"no title")+
-    " | URLs "+urls.length+(challenge?" | possible challenge":"")
+    " | URLs "+urls.length+(challenge?" | blocked by anti-bot challenge":"")
   };
  }catch(error){
   return{
