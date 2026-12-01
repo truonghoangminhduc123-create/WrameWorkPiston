@@ -1,11 +1,182 @@
 import {parseAllUrls} from "./html.js";
-const UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-const MAX_HTML=350000;
-async function fetchHtml(url,deadline,maxBytes=MAX_HTML,meta=null){const remain=deadline-Date.now();if(remain<80)throw new Error("No result");const c=new AbortController(),timer=setTimeout(()=>c.abort(),Math.min(remain,1900));try{const res=await fetch(url,{redirect:"follow",signal:c.signal,headers:{"user-agent":UA,accept:"text/html,application/xhtml+xml;q=0.9,*/*;q=0.8","accept-language":"en-US,en;q=0.9"}});if(meta){meta.status=res.status;meta.url=res.url||url;meta.type=res.headers.get("content-type")||"unknown";}if(!res.ok)throw new Error("HTTP "+res.status);const reader=res.body?.getReader();if(!reader)return"";const chunks=[];let size=0;try{while(true){const v=await reader.read();if(v.done)break;const p=v.value.subarray(0,Math.max(0,maxBytes-size));chunks.push(p);size+=p.byteLength;if(size>=maxBytes||p.byteLength<v.value.byteLength){await reader.cancel();break;}}}finally{reader.releaseLock();}const all=new Uint8Array(size);let off=0;for(const x of chunks){all.set(x,off);off+=x.byteLength;}if(meta)meta.bytes=size;return new TextDecoder().decode(all);}finally{clearTimeout(timer);}}
-function htmlShape(html){const count=re=>(html.match(re)||[]).length;const text=html.replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi," ").replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim().slice(0,220);const classes=[...html.matchAll(/\bclass\s*=\s*["']([^"']+)["']/gi)].slice(0,80).map(x=>x[1]).filter(x=>/result|algo|organic|answer|main|search|item/i.test(x)).slice(0,12);return"tags: a="+count(/<a\b/gi)+", li="+count(/<li\b/gi)+", h2="+count(/<h2\b/gi)+", h3="+count(/<h3\b/gi)+", article="+count(/<article\b/gi)+", b_algo="+count(/b_algo/gi)+", result="+count(/result/gi)+" | classes="+classes.join(",")+" | text="+text;}
-function makeUrl(base,q){const u=new URL(base);u.searchParams.set("q",q);return u.href;}
-async function provider(name,url,kind,deadline){const meta={};try{const html=await fetchHtml(url,deadline,MAX_HTML,meta);const urls=parseAllUrls(html,meta.url||url,kind,1000);const title=(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]||"").replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim().slice(0,90);return{name,urls,error:"",diag:"HTTP "+meta.status+" | "+meta.bytes+" bytes | "+meta.type+" | "+(title||"no title")+" | parsed "+urls.length+" | "+htmlShape(html)};}catch(e){return{name,urls:[],error:String(e?.message||"Fetch failed"),diag:"HTTP "+(meta.status??"no response")+" | "+(meta.type||"unknown type")};}}
-async function discover(deadline){const meta={};try{const raw=await fetchHtml("https://searx.space/data/instances.json",deadline,2000000,meta);const data=JSON.parse(raw),all=data.instances||{};const list=Object.entries(all).map(([origin,i])=>({origin:origin.replace(/\/+$/,""),status:Number(i?.http?.status_code??i?.http?.status),network:i?.network_type??i?.network?.type,time:i?.timing?.search?.median??i?.timing?.initial?.median??999})).filter(x=>x.origin.startsWith("https://")&&x.status===200&&x.network!=="tor"&&x.network!=="i2p").sort((a,b)=>a.time-b.time);return{total:Object.keys(all).length,list:list.slice(0,5),error:"",diag:"HTTP "+meta.status+" | "+meta.bytes+" bytes | "+meta.type+" | "+list.length+" healthy candidates"};}catch(e){return{total:0,list:[],error:String(e?.message||"Discovery failed"),diag:"HTTP "+(meta.status??"no response")+" | "+(meta.type||"unknown type")};}}
 
-async function browserFallback(q,env,deadline,missing){if(!env.BROWSER||deadline-Date.now()<900)return{};let browser;const found={};try{const p=await import("@cloudflare/puppeteer");browser=await p.default.launch(env.BROWSER);const page=await browser.newPage();page.setDefaultNavigationTimeout(Math.max(500,deadline-Date.now()-250));await page.setUserAgent(UA);const targets=[["Google","https://www.google.com/search","google"],["Bing","https://www.bing.com/search","bing"],["DuckDuckGo","https://html.duckduckgo.com/html/","duckduckgo"]];for(const [name,base,kind] of targets){if(!missing.includes(name))continue;const remain=deadline-Date.now();if(remain<700)break;try{await page.goto(makeUrl(base,q),{waitUntil:"domcontentloaded",timeout:Math.min(1300,remain-200)});const urls=parseAllUrls(await page.content(),base,kind,1000);if(urls.length)found[name]={name,urls,error:""};}catch{}}return found;}catch{return found;}finally{if(browser)try{await browser.close();}catch{}}}
-export async function searchWeb(query,deadline,env={}){const start=Date.now(),q=String(query).trim().slice(0,300);const first=await Promise.allSettled([provider("Google",makeUrl("https://www.google.com/search",q),"google",deadline),provider("Bing",makeUrl("https://www.bing.com/search",q),"bing",deadline),provider("DuckDuckGo",makeUrl("https://html.duckduckgo.com/html/",q),"duckduckgo",deadline),discover(deadline)]);const get=(i,fallback)=>first[i].status==="fulfilled"?first[i].value:fallback;const google=get(0,{name:"Google",urls:[],error:""}),bing=get(1,{name:"Bing",urls:[],error:""}),ddg=get(2,{name:"DuckDuckGo",urls:[],error:""}),d=get(3,{total:0,list:[]});const jobs=d.list.map(x=>{const u=new URL("/search",x.origin+"/");u.searchParams.set("q",q);u.searchParams.set("language","all");return provider(x.origin,u.href,"searx",deadline);});const settled=await Promise.allSettled(jobs);const searxResponses=settled.filter(x=>x.status==="fulfilled").map(x=>x.value);const sr=searxResponses.flatMap(x=>x.urls);const searxWithResults=searxResponses.filter(x=>x.urls.length).length;const missing=[["Google",google],["Bing",bing],["DuckDuckGo",ddg]].filter(([,x])=>!x.urls.length).map(([name])=>name);if(missing.length){const browserResults=await browserFallback(q,env,deadline,missing);if(browserResults.Google)Object.assign(google,browserResults.Google);if(browserResults.Bing)Object.assign(bing,browserResults.Bing);if(browserResults.DuckDuckGo)Object.assign(ddg,browserResults.DuckDuckGo);}const section=(name,x)=>"-- "+name+" --\n"+(x.urls.length?x.urls.join("\n"):"Empty")+(x.error?"\nError: "+x.error:"")+"\nDiagnostic: "+(x.diag||"unavailable");const elapsed=((Date.now()-start)/1000).toFixed(2);const text=['Search "'+q.replace(/"/g,'\\"')+'" | '+elapsed+" seconds",section("Google",google),section("Bing",bing),section("DuckDuckGo",ddg),"-- Found "+d.total+" SearXNG instances; tried "+d.list.length+"; results from "+searxWithResults+" --\n"+(sr.length?[...new Set(sr)].join("\n"):"Empty")+"\nDiscovery: "+(d.error||"OK")+"\nDiagnostic: "+(d.diag||"unavailable")+"\nInstance diagnostics: "+(searxResponses.length?searxResponses.map(x=>x.name+": "+x.diag+(x.error?" ("+x.error+")":"")).join(" ; "):"none")].join("\n\n");return{text,results:[...new Set([...google.urls,...bing.urls,...ddg.urls,...sr])],elapsedSeconds:Number(elapsed)};}
+const UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const MAX_HTML=180000;
+const MAX_INSTANCES=49;
+
+async function fetchHtml(url,deadline,maxBytes=MAX_HTML,meta=null,redirect="follow"){
+ const remain=deadline-Date.now();
+ if(remain<80)throw new Error("Search deadline reached");
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),Math.max(100,Math.min(remain-50,4500)));
+ try{
+  const res=await fetch(url,{
+   redirect,
+   signal:controller.signal,
+   headers:{
+    "user-agent":UA,
+    "accept":"text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    "accept-language":"en-US,en;q=0.9"
+   }
+  });
+  if(meta){
+   meta.status=res.status;
+   meta.url=res.url||url;
+   meta.type=res.headers.get("content-type")||"unknown";
+  }
+  if(!res.ok){
+   try{await res.body?.cancel();}catch{}
+   throw new Error("HTTP "+res.status);
+  }
+  const reader=res.body?.getReader();
+  if(!reader)return "";
+  const chunks=[];
+  let size=0;
+  try{
+   while(true){
+    const part=await reader.read();
+    if(part.done)break;
+    const chunk=part.value.subarray(0,Math.max(0,maxBytes-size));
+    chunks.push(chunk);
+    size+=chunk.byteLength;
+    if(size>=maxBytes||chunk.byteLength<part.value.byteLength){
+     await reader.cancel();
+     break;
+    }
+   }
+  }finally{reader.releaseLock();}
+  const bytes=new Uint8Array(size);
+  let offset=0;
+  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+  if(meta)meta.bytes=size;
+  return new TextDecoder().decode(bytes);
+ }finally{clearTimeout(timer);}
+}
+
+function makeSearchUrl(origin,query){
+ const url=new URL("/search",origin);
+ url.searchParams.set("q",query);
+ url.searchParams.set("language","all");
+ // Deliberately omit format=json: fetch the normal SearXNG HTML user interface.
+ return url.href;
+}
+
+async function discoverInstances(deadline){
+ const meta={};
+ try{
+  const raw=await fetchHtml("https://searx.space/data/instances.json",deadline,2000000,meta);
+  const data=JSON.parse(raw);
+  const all=data.instances||{};
+  const candidates=Object.entries(all).map(([origin,info])=>{
+   const http=info?.http||{};
+   const network=info?.network_type??info?.network?.type??"clearnet";
+   const median=info?.timing?.search?.median??info?.timing?.initial?.median??999;
+   return{
+    origin:origin.replace(/\/+$/,""),
+    status:Number(http.status_code??http.status),
+    network,
+    median:Number.isFinite(Number(median))?Number(median):999
+   };
+  }).filter(item=>
+   item.origin.startsWith("https://")&&
+   item.status===200&&
+   item.network!=="tor"&&
+   item.network!=="i2p"
+  ).sort((a,b)=>a.median-b.median);
+
+  return{
+   total:Object.keys(all).length,
+   healthy:candidates.length,
+   list:candidates.slice(0,MAX_INSTANCES),
+   error:"",
+   diag:"HTTP "+meta.status+" | "+meta.bytes+" bytes | "+meta.type+
+    " | "+candidates.length+" healthy HTTPS clearnet instances | selected "+Math.min(candidates.length,MAX_INSTANCES)
+  };
+ }catch(error){
+  return{
+   total:0,healthy:0,list:[],
+   error:String(error?.message||"Instance discovery failed"),
+   diag:"HTTP "+(meta.status??"no response")+" | "+(meta.type||"unknown type")
+  };
+ }
+}
+
+async function searchInstance(instance,query,deadline){
+ const meta={};
+ const url=makeSearchUrl(instance.origin,query);
+ try{
+  // Manual redirects avoid extra external subrequests on Cloudflare Workers Free.
+  const html=await fetchHtml(url,deadline,MAX_HTML,meta,"manual");
+  const urls=parseAllUrls(html,meta.url||url,"searx",250);
+  const title=(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]||"")
+   .replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim().slice(0,80);
+  const challenge=/anubis|captcha|verify you are human|bot detection|access denied/i.test(html.slice(0,12000));
+  return{
+   name:instance.origin,
+   urls,
+   error:"",
+   diag:"HTTP "+meta.status+" | "+meta.bytes+" bytes | "+(title||"no title")+
+    " | URLs "+urls.length+(challenge?" | possible challenge":"")
+  };
+ }catch(error){
+  return{
+   name:instance.origin,
+   urls:[],
+   error:String(error?.message||"Fetch failed"),
+   diag:"HTTP "+(meta.status??"no response")+" | "+(meta.type||"unknown type")
+  };
+ }
+}
+
+export async function searchWeb(query,deadline){
+ const started=Date.now();
+ const q=String(query??"").trim().slice(0,300);
+ if(!q)return{text:"Search query is empty.",results:[],elapsedSeconds:0};
+
+ const directory=await discoverInstances(deadline);
+ if(!directory.list.length){
+  const elapsed=Number(((Date.now()-started)/1000).toFixed(2));
+  return{
+   text:'Search "'+q.replace(/"/g,'\\"')+'" | '+elapsed+" seconds\n"+
+    "SearXNG directory: "+(directory.error||"No healthy instances")+
+    "\n"+directory.diag,
+   results:[],
+   elapsedSeconds:elapsed
+  };
+ }
+
+ // Schedule every selected instance in one batch; Promise.allSettled keeps failures isolated.
+ const settled=await Promise.allSettled(
+  directory.list.map(instance=>searchInstance(instance,q,deadline))
+ );
+ const responses=settled.map((item,index)=>
+  item.status==="fulfilled"?item.value:{
+   name:directory.list[index].origin,urls:[],
+   error:String(item.reason?.message||"Request failed"),
+   diag:"Request rejected"
+  }
+ );
+ const successful=responses.filter(item=>item.urls.length>0);
+ const unique=[...new Set(responses.flatMap(item=>item.urls))];
+ const elapsed=Number(((Date.now()-started)/1000).toFixed(2));
+ const diagnostics=responses.map(item=>
+  item.name+" -> "+item.diag+(item.error?" ("+item.error+")":"")
+ ).join("\n");
+
+ const output=[
+  'Search "'+q.replace(/"/g,'\\"')+'" | '+elapsed+" seconds",
+  "-- SearXNG directory --",
+  "Found "+directory.total+" listed instances; "+directory.healthy+
+   " healthy HTTPS clearnet; fetched "+directory.list.length+
+   " in one concurrent batch.",
+  directory.diag,
+  "-- SearXNG results --",
+  unique.length?unique.join("\n"):"Empty",
+  "Unique URLs: "+unique.length+" | Instances returning URLs: "+successful.length+
+   "/"+responses.length,
+  "-- Instance diagnostics --",
+  diagnostics||"No instances attempted"
+ ].join("\n\n");
+
+ return{text:output,results:unique,elapsedSeconds:elapsed};
+}
