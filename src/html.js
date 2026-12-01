@@ -12,64 +12,47 @@ function resultBlocks(html){const blocks=[];const re=/<(article|div)\b([^>]*)>([
 export function parseSearchResults(html,source,base,limit=10){
  const out=[],seen=new Set();
  const add=(raw)=>addUrl(out,seen,raw,base,source);
+ const text=String(html);
+ const tags=text.match(/<a\b[^>]*>/gi)??[];
  if(source==="duckduckgo"){
-  const tags=String(html).match(/<a\b[^>]*>/gi)??[];
   for(const tag of tags){
-   if(!/(^|\s)result__a(\s|$)/i.test(attr(tag,"class")))continue;
+   const cls=attr(tag,"class");
+   if(!/(^|\s)result__a(\s|$)/i.test(cls))continue;
    add(attr(tag,"href"));
    if(out.length>=limit)break;
   }
  }else if(source==="searx"){
-  // Standard SearXNG result cards are article elements.
-  const articles=String(html).match(/<article\b[^>]*>[\s\S]*?<\/article\s*>/gi)??[];
+  const articles=text.match(/<article\b[^>]*>[\s\S]*?<\/article\s*>/gi)??[];
   for(const block of articles){
-   const tags=block.match(/<a\b[^>]*>/gi)??[];
+   const links=block.match(/<a\b[^>]*>/gi)??[];
    let href="";
-   for(const tag of tags){
-    const cls=attr(tag,"class");
-    if(/\b(url_header|result_url|result_header)\b/i.test(cls)){
-     href=attr(tag,"href");
-     if(href)break;
+   for(const tag of links){
+    if(/\b(url_header|result_url|result_header)\b/i.test(attr(tag,"class"))){
+     href=attr(tag,"href");if(href)break;
     }
    }
    if(!href){
     const heading=block.match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/i)?.[0]??"";
-    const tag=heading.match(/<a\b[^>]*>/i)?.[0];
-    if(tag)href=attr(tag,"href");
+    const tag=heading.match(/<a\b[^>]*>/i)?.[0];if(tag)href=attr(tag,"href");
    }
    if(!href){
-    for(const tag of tags){
-     const candidate=attr(tag,"href");
-     if(candidate&&cleanUrl(candidate,base,source)){href=candidate;break;}
-    }
+    for(const tag of links){const candidate=attr(tag,"href");if(candidate&&cleanUrl(candidate,base,source)){href=candidate;break;}}
    }
-   add(href);
-   if(out.length>=limit)break;
+   add(href);if(out.length>=limit)break;
   }
-  // Theme fallback: links inside headings only, not navigation/footer links.
   if(!out.length){
-   const headings=String(html).match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/gi)??[];
-   for(const heading of headings){
-    const tag=heading.match(/<a\b[^>]*>/i)?.[0];
-    if(tag)add(attr(tag,"href"));
-    if(out.length>=limit)break;
-   }
+   const headings=text.match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/gi)??[];
+   for(const heading of headings){const tag=heading.match(/<a\b[^>]*>/i)?.[0];if(tag)add(attr(tag,"href"));if(out.length>=limit)break;}
   }
  }else if(source==="bing"){
-  const cards=String(html).match(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>[\s\S]*?<\/li\s*>/gi)??[];
-  for(const card of cards){
-   const heading=card.match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/i)?.[0]??"";
-   const tag=heading.match(/<a\b[^>]*>/i)?.[0];
-   if(tag)add(attr(tag,"href"));
-   if(out.length>=limit)break;
-  }
- }else{
-  const tags=String(html).match(/<a\b[^>]*>/gi)??[];
-  for(const tag of tags){
-   if(!/<h[1-6]\b/i.test(String(html).slice(String(html).indexOf(tag),String(html).indexOf(tag)+400)))continue;
-   add(attr(tag,"href"));
-   if(out.length>=limit)break;
-  }
+  const cards=text.match(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>[\s\S]*?<\/li\s*>/gi)??[];
+  for(const card of cards){const heading=card.match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/i)?.[0]??"";const tag=heading.match(/<a\b[^>]*>/i)?.[0];if(tag)add(attr(tag,"href"));if(out.length>=limit)break;}
+ }else if(source==="brave"){
+  for(const tag of tags){if(attr(tag,"data-testid")==="result-title-a"||/result-title-a/.test(tag)){add(attr(tag,"href"));if(out.length>=limit)break;}}
+ }else if(source==="yahoo"||source==="google"||source==="generic"){
+  // Search-result title links are normally wrapped by h2/h3/h4 headings.
+  const headings=text.match(/<h[2-4]\b[^>]*>[\s\S]*?<\/h[2-4]\s*>/gi)??[];
+  for(const heading of headings){const tag=heading.match(/<a\b[^>]*>/i)?.[0];if(tag)add(attr(tag,"href"));if(out.length>=limit)break;}
  }
  return out;
 }
