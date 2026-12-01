@@ -33,7 +33,7 @@ export function parseSearchResults(html,source,base,limit=10){
 }
 
 export function parseAllUrls(html,base,source="",limit=1000){
- const out=[],seen=new Set(),re=/<a\\b[^>]*>/gi;let m;
+ const out=[],seen=new Set(),re=/<a\b[^>]*>/gi;let m;
  while((m=re.exec(String(html)))&&out.length<limit){
   const tag=m[0],href=attr(tag,"href");
   addUrl(out,seen,href,base,source);
