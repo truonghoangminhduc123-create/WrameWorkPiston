@@ -69,14 +69,14 @@ async function discoverInstances(deadline){
  try{
   const raw=await fetchHtml("https://searx.space/data/instances.json",deadline,2000000,meta);
   const data=JSON.parse(raw),all=data.instances||{};
-  const list=Object.entries(all).map(([origin,info])=>{
+  const eligible=Object.entries(all).map(([origin,info])=>{
    const http=info?.http||{};
    const network=info?.network_type??info?.network?.type??"clearnet";
    const median=info?.timing?.search?.median??info?.timing?.initial?.median??999;
    return{origin:origin.replace(/\/+$/,""),status:Number(http.status_code??http.status),network,median:Number(median)||999};
   }).filter(x=>x.origin.startsWith("https://")&&x.status===200&&x.network!=="tor"&&x.network!=="i2p")
-    .sort((a,b)=>a.median-b.median).slice(0,MAX_INSTANCES);
-  return{total:Object.keys(all).length,healthy:Object.keys(all).length,list};
+    .sort((a,b)=>a.median-b.median);
+  return{total:Object.keys(all).length,healthy:eligible.length,list:eligible.slice(0,MAX_INSTANCES)};
  }catch(error){return{total:0,healthy:0,list:[],error:String(error?.message||error)};}
 }
 
