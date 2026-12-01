@@ -31,4 +31,13 @@ export function parseSearchResults(html,source,base,limit=10){
  }
  return out;
 }
+
+export function parseAllUrls(html,base,source="",limit=1000){
+ const out=[],seen=new Set(),re=/<a\\b[^>]*>/gi;let m;
+ while((m=re.exec(String(html)))&&out.length<limit){
+  const tag=m[0],href=attr(tag,"href");
+  addUrl(out,seen,href,base,source);
+ }
+ return out;
+}
 export function parseReadablePage(html,url){const title=extractTag(html,"title")||extractMeta(html,["og:title","twitter:title"]);const description=extractMeta(html,["description","og:description","twitter:description"]);const main=html.match(/<(?:main|article)\b[^>]*>([\s\S]*?)<\/(?:main|article)\s*>/i)?.[1]??html;const text=stripHtml(main).slice(0,60000);return{title:title||url,description:description||text.slice(0,280),text};}
