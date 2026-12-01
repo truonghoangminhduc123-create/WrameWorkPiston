@@ -47,9 +47,32 @@ export function parseSearchResults(html,source,base,limit=10){
   }
  }else if(source==="bing"){
   const cards=text.match(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>[\s\S]*?<\/li\s*>/gi)??[];
-  for(const card of cards){const heading=card.match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/i)?.[0]??"";const tag=heading.match(/<a\b[^>]*>/i)?.[0];if(tag)add(attr(tag,"href"));if(out.length>=limit)break;}
+  for(const card of cards){
+   const links=card.match(/<a\b[^>]*>/gi)??[];
+   let href="";
+   const heading=card.match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/i)?.[0]??"";
+   const titleLink=heading.match(/<a\b[^>]*>/i)?.[0];
+   if(titleLink)href=attr(titleLink,"href");
+   if(!href){for(const tag of links){const candidate=attr(tag,"href");if(candidate&&cleanUrl(candidate,base,source)){href=candidate;break;}}}
+   add(href);if(out.length>=limit)break;
+  }
+  // Fallback for Bing markup variants that no longer use b_algo list items.
+  if(!out.length){
+   const headings=text.match(/<h2\b[^>]*>[\s\S]*?<\/h2\s*>/gi)??[];
+   for(const heading of headings){const tag=heading.match(/<a\b[^>]*>/i)?.[0];if(tag)add(attr(tag,"href"));if(out.length>=limit)break;}
+  }
  }else if(source==="brave"){
-  for(const tag of tags){if(attr(tag,"data-testid")==="result-title-a"||/result-title-a/.test(tag)){add(attr(tag,"href"));if(out.length>=limit)break;}}
+  for(const tag of tags){
+   const cls=attr(tag,"class"),testid=attr(tag,"data-testid");
+   if(testid==="result-title-a"||/result-title|snippet-title|heading/i.test(cls+" "+testid)){
+    add(attr(tag,"href"));if(out.length>=limit)break;
+   }
+  }
+  // Brave result cards commonly expose the title as an h2/h3 anchor.
+  if(!out.length){
+   const headings=text.match(/<h[2-4]\b[^>]*>[\s\S]*?<\/h[2-4]\s*>/gi)??[];
+   for(const heading of headings){const tag=heading.match(/<a\b[^>]*>/i)?.[0];if(tag)add(attr(tag,"href"));if(out.length>=limit)break;}
+  }
  }else if(source==="yahoo"||source==="google"||source==="generic"){
   // Search-result title links can wrap a heading or sit inside one.
   for(const tag of tags){
