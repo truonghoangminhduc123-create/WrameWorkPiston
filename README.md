@@ -72,13 +72,17 @@ Search engines may block automated requests, change their HTML, show CAPTCHAs, o
 
 The default reader uses Cloudflare Workers Fetch plus lightweight HTML parsing. It does not execute website JavaScript. It prefers main/article text and otherwise extracts text from the fetched HTML.
 
-An optional Cloudflare Browser Run binding is supported for pages that block ordinary fetches or return almost no static text. When configured, the Worker can retry the page using Puppeteer connected to Cloudflare-managed Chromium.
+An optional Cloudflare Browser Run binding is supported for pages that block ordinary fetches or return almost no static text. When configured, the Worker can retry blocked search providers and pages using Puppeteer connected to Cloudflare-managed Chromium.
 
 **Chromium/Blink is not compiled into worker.js.** Browser Run is a separate managed browser service. Cloudflare's current Free allowance is 10 browser-minutes per day and up to three concurrent browser sessions; there are also browser-start rate limits. It is not unlimited free headless browsing. See:
 - https://developers.cloudflare.com/browser-run/limits/
 - https://developers.cloudflare.com/browser-run/pricing/
 
 Without the Browser Run binding, normal HTTP read/search still works. JavaScript-heavy and bot-protected sites may return incomplete text.
+
+## Optional authentication
+
+Set a Worker secret named API_TOKEN to require the HTTP header Authorization: Bearer YOUR_TOKEN for both search and read. Leave it unset only if the endpoint is intentionally public. Do not put the token in the query string.
 
 ## Security notes
 
