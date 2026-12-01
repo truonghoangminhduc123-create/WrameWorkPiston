@@ -1,0 +1,8 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {parseReadablePage,parseSearchResults,stripHtml} from "../src/html.js";
+import {validatePublicUrl} from "../src/security.js";
+test("extracts title, description and text",()=>{const h='<html><head><title>Example page</title><meta name="description" content="A short description"></head><body><nav>Menu</nav><main><h1>Hello</h1><p>World &amp; everyone</p><script>ignore()</script></main></body></html>';const p=parseReadablePage(h,"https://example.com");assert.equal(p.title,"Example page");assert.equal(p.description,"A short description");assert.match(p.text,/Hello/);assert.match(p.text,/World & everyone/);assert.doesNotMatch(p.text,/ignore/);});
+test("parses Google Bing and DuckDuckGo links",()=>{assert.deepEqual(parseSearchResults('<a href="https://site.example/a"><h3>Result</h3></a>',"google","https://google.com"),["https://site.example/a"]);assert.deepEqual(parseSearchResults('<li class="b_algo"><h2><a href="https://site.example/b">Result</a></h2></li>',"bing","https://bing.com"),["https://site.example/b"]);assert.deepEqual(parseSearchResults('<a class="result__a" href="https://site.example/c">Result</a>',"duckduckgo","https://duckduckgo.com"),["https://site.example/c"]);});
+test("strips markup",()=>assert.equal(stripHtml("<p>Alpha</p><p>Beta</p>"),"Alpha\nBeta"));
+test("blocks localhost and private IPs",async()=>{await assert.rejects(validatePublicUrl("http://127.0.0.1/"),/blocked/i);await assert.rejects(validatePublicUrl("http://192.168.1.1/"),/blocked/i);await assert.rejects(validatePublicUrl("file:///etc/passwd"),/Only HTTP/);});
