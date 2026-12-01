@@ -78,6 +78,12 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  const apiToken = process.env.API_TOKEN;
+  if (apiToken && req.headers.authorization !== `Bearer ${apiToken}`) {
+    sendJson(res, 401, { ok: false, error: "Unauthorized" });
+    return;
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(new Error("Execution timed out")), EXECUTION_TIMEOUT_MS);
   timeout.unref?.();
