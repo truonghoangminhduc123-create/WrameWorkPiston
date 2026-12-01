@@ -7,9 +7,28 @@ function classValue(tag){return tag.match(/\bclass\s*=\s*["']([^"']*)["']/i)?.[1
 function cleanUrl(raw,base,source=""){if(!raw)return null;try{let u=new URL(decodeEntities(raw.replace(/&amp;/g,"&")),base);if((u.hostname==="www.google.com"||u.hostname==="google.com")&&u.pathname==="/url"){const t=u.searchParams.get("q")||u.searchParams.get("url");if(t)u=new URL(t);}if(u.hostname.endsWith("duckduckgo.com")){const t=u.searchParams.get("uddg");if(t)u=new URL(t);}if(!["http:","https:"].includes(u.protocol)||u.username||u.password)return null;const host=u.hostname.toLowerCase();if(["google.com","bing.com","duckduckgo.com"].some(d=>host===d||host.endsWith("."+d)))return null;if(source==="searx"){const baseHost=new URL(base).hostname.toLowerCase();if(host===baseHost)return null;}u.hash="";return u.href;}catch{return null;}}
 function addUrl(out,seen,raw,base,source){const u=cleanUrl(raw,base,source);if(u&&!seen.has(u)){seen.add(u);out.push(u);}}
 function firstAnchor(block,pattern){const anchors=block.match(/<a\b[^>]*>[\s\S]*?<\/a\s*>/gi)??[];for(const a of anchors){if(pattern&&!pattern.test(a))continue;const href=a.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1];if(href)return href;}return null;}
-export function parseSearchResults(html,source,base,limit=10){const out=[],seen=new Set();if(source==="bing"){const blocks=html.match(/<(?:li|div)\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>[\s\S]*?<\/(?:li|div)\s*>/gi)??[];for(const b of blocks){const heading=b.match(/<h[23]\b[^>]*>[\s\S]*?<\/h[23]\s*>/i)?.[0]??"";addUrl(out,seen,firstAnchor(heading),base,source);if(out.length>=limit)break;}}
-else if(source==="duckduckgo"){const re=/<a\b[^>]*class=["'][^"']*\bresult__a\b[^"']*["'][^>]*href=["']([^"']+)/gi;let m;while((m=re.exec(html))&&out.length<limit)addUrl(out,seen,m[1],base,source);}
-else if(source==="searx"){const blocks=html.match(/<article\b[^>]*class=["'][^"']*\bresult\b[^"']*["'][^>]*>[\s\S]*?<\/article\s*>/gi)??[];for(const b of blocks){const heading=b.match(/<h[23]\b[^>]*>[\s\S]*?<\/h[23]\s*>/i)?.[0]??"";let href=firstAnchor(heading);if(!href)href=firstAnchor(b, /class=["'][^"']*\b(?:url_header|result_url|result_header)\b/i);if(!href)continue;addUrl(out,seen,href,base,source);if(out.length>=limit)break;}}
-else {const re=/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a\s*>/gi;let m;while((m=re.exec(html))&&out.length<limit){if(/<h[23]\b/i.test(m[2]))addUrl(out,seen,m[1],base,source);}}
-return out;}
+function attr(tag,name){const re=new RegExp("\\b"+name+"\\s*=\\s*([\"'])(.*?)\\1","i");return tag.match(re)?.[2]??"";}
+function resultBlocks(html){const blocks=[];const re=/<(article|div)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi;let m;while((m=re.exec(html))){if(/\bresult(?:[-_\s]|$)/i.test(attr("<x "+m[2]+">","class")))blocks.push(m[0]);}return blocks;}
+export function parseSearchResults(html,source,base,limit=10){
+ const out=[],seen=new Set();
+ if(source==="duckduckgo"){
+  const re=/<a\b[^>]*>/gi;let m;
+  while((m=re.exec(html))&&out.length<limit){const tag=m[0],cls=attr(tag,"class");if(!/(^|\s)result__a(\s|$)/.test(cls))continue;addUrl(out,seen,attr(tag,"href"),base,source);}
+ }else if(source==="searx"){
+  for(const block of resultBlocks(html)){
+   const anchors=block.match(/<a\b[^>]*>/gi)??[];
+   let href="";
+   for(const a of anchors){const cls=attr(a,"class");if(/\b(?:url_header|result_url|result_header)\b/i.test(cls)){href=attr(a,"href");if(href)break;}}
+   if(!href){const heading=block.match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]\s*>/i)?.[0]??"";const a=heading.match(/<a\b[^>]*>/i)?.[0];if(a)href=attr(a,"href");}
+   addUrl(out,seen,href,base,source);if(out.length>=limit)break;
+  }
+ }else if(source==="bing"){
+  const re=/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>([\s\S]*?)<\/li\s*>/gi;let m;
+  while((m=re.exec(html))&&out.length<limit){const heading=m[1].match(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]\s*>/i)?.[1]??"";const a=heading.match(/<a\b[^>]*>/i)?.[0];if(a)addUrl(out,seen,attr(a,"href"),base,source);}
+ }else{
+  const re=/<a\b[^>]*>/gi;let m;
+  while((m=re.exec(html))&&out.length<limit){const tag=m[0];const tail=html.slice(re.lastIndex,re.lastIndex+1200);if(!/<h[1-6]\b/i.test(tail.slice(0,300)))continue;addUrl(out,seen,attr(tag,"href"),base,source);}
+ }
+ return out;
+}
 export function parseReadablePage(html,url){const title=extractTag(html,"title")||extractMeta(html,["og:title","twitter:title"]);const description=extractMeta(html,["description","og:description","twitter:description"]);const main=html.match(/<(?:main|article)\b[^>]*>([\s\S]*?)<\/(?:main|article)\s*>/i)?.[1]??html;const text=stripHtml(main).slice(0,60000);return{title:title||url,description:description||text.slice(0,280),text};}
