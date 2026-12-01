@@ -43,9 +43,11 @@ function installFetch(vm, signal, pending, deferreds) {
     deferreds.add(deferred);
     let task;
     task = safeFetch(url, init, signal).then((response) => {
+      if (signal?.aborted || !vm.alive) return;
       const value = vm.newString(JSON.stringify(response));
       try { deferred.resolve(value); } finally { value.dispose(); }
     }).catch((error) => {
+      if (signal?.aborted || !vm.alive) return;
       const value = vm.newError(error?.message || "fetch failed");
       try { deferred.reject(value); } finally { value.dispose(); }
     }).finally(() => {
@@ -102,6 +104,17 @@ function installFetch(vm, signal, pending, deferreds) {
   bootstrap.value.dispose();
 }
 
+async function drainHostTasks(vm, pending, deadline, signal) {
+  while (pending.size) {
+    if (signal?.aborted || Date.now() >= deadline) throw new Error("Execution timed out");
+    await Promise.race([
+      Promise.allSettled([...pending]),
+      new Promise((resolve) => setTimeout(resolve, 2)),
+    ]);
+    if (vm.alive) vm.runtime.executePendingJobs();
+  }
+}
+
 async function awaitQuickJSPromise(vm, promiseHandle, pending, deadline, signal) {
   while (true) {
     if (signal?.aborted || Date.now() >= deadline) throw new Error("Execution timed out");
@@ -156,6 +169,8 @@ export async function executeJavaScript(source, { timeoutMs = 5000, signal } = {
     }
 
     const value = await awaitQuickJSPromise(vm, evaluated.value, pending, deadline, signal);
+    // Drain fire-and-forget fetches before disposing the per-request QuickJS context.
+    await drainHostTasks(vm, pending, deadline, signal);
     const result = {
       result: value === undefined ? null : value,
       stdout: boundedString(stdout.join("\n"), MAX_LOG_BYTES),
