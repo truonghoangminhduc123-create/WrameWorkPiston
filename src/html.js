@@ -50,9 +50,18 @@ export function parseSearchResults(html,source,base,limit=10){
  }else if(source==="brave"){
   for(const tag of tags){if(attr(tag,"data-testid")==="result-title-a"||/result-title-a/.test(tag)){add(attr(tag,"href"));if(out.length>=limit)break;}}
  }else if(source==="yahoo"||source==="google"||source==="generic"){
-  // Search-result title links are normally wrapped by h2/h3/h4 headings.
-  const headings=text.match(/<h[2-4]\b[^>]*>[\s\S]*?<\/h[2-4]\s*>/gi)??[];
-  for(const heading of headings){const tag=heading.match(/<a\b[^>]*>/i)?.[0];if(tag)add(attr(tag,"href"));if(out.length>=limit)break;}
+  // Search-result title links can wrap a heading or sit inside one.
+  for(const tag of tags){
+   const pos=text.indexOf(tag);
+   const tail=text.slice(pos,pos+500);
+   if(!/<h[2-4]\b/i.test(tail))continue;
+   add(attr(tag,"href"));
+   if(out.length>=limit)break;
+  }
+  if(!out.length){
+   const headings=text.match(/<h[2-4]\b[^>]*>[\s\S]*?<\/h[2-4]\s*>/gi)??[];
+   for(const heading of headings){const tag=heading.match(/<a\b[^>]*>/i)?.[0];if(tag)add(attr(tag,"href"));if(out.length>=limit)break;}
+  }
  }
  return out;
 }
