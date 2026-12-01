@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node src/server.js",
+    "start": "node worker.js",
     "test": "node --test",
     "check": "node --check src/server.js && node --check src/sandbox.js && node --check src/security.js"
   },
