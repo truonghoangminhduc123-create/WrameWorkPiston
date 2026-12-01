@@ -5,7 +5,7 @@
   "description": "Cloudflare Worker search and read tool for AI agents.",
   "type": "module",
   "scripts": {
-    "build": "esbuild src/index.js --bundle --format=esm --platform=browser --target=es2022 --outfile=worker.js",
+    "build": "esbuild src/index.js --bundle --format=esm --platform=browser --target=es2022 --external:node:* --outfile=worker.js",
     "check": "node --check src/index.js && node --check src/search.js && node --check src/read.js && node --check src/html.js && node --check src/security.js",
     "test": "node --test",
     "ci": "npm run check && npm test && npm run build"
