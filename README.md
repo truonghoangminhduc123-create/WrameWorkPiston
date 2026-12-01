@@ -1,148 +1,139 @@
-# WrameWorkPiston
+# WrameWork Read Tool for AI
 
-A lightweight HTTP JavaScript execution API for AI agents. Each request runs in a fresh QuickJS context (WebAssembly), with captured console output, bounded memory/stack, a five-second execution deadline, and a restricted HTTP(S) `fetch()` bridge.
+A Cloudflare Worker with two GET endpoints for AI agents:
 
-> **Security:** This is an execution service, not a complete multi-tenant security boundary. Do not expose it publicly without authentication, quotas, rate limiting, monitoring, and network-level egress controls. The fetch bridge blocks private/local destinations and pins resolved DNS addresses, but application-level SSRF checks are not a substitute for network egress policy.
+- `/?search=minecraft` — scrape HTML search result pages from Google, Bing, DuckDuckGo, and up to five healthy public SearXNG instances. SearXNG is queried like a normal website; its JSON/API output is not used.
+- `/?read=https%3A%2F%2Fexample.com` — fetch a web page and extract title, short description, DNS-resolved IPv4 address, and readable text.
 
-## API
+This is a read/search proxy, not a framework and not a JavaScript execution service.
 
-### `POST /api`
+## Search example
 
-Send `Content-Type: application/json`.
-
-**Type 1 — command**
-
-```json
-{
-  "type": 1,
-  "command": "console.log('hello'); return 6 * 7;"
-}
+```text
+https://YOUR-WORKER.workers.dev/?search=minecraft
 ```
 
-**Type 2 — complete script / index.js contents**
+Output shape:
 
-```json
-{
-  "type": 2,
-  "indexJs": "console.log('agent started');\nconst response = await fetch('https://example.com');\nreturn (await response.text()).slice(0, 80);"
-}
+```text
+Search "minecraft" | 1.24 seconds
+
+-- Google --
+https://example.com/result-1
+https://example.com/result-2
+
+-- Bing --
+Empty
+Error 403
+
+-- DuckDuckGo --
+https://example.org/result
+
+-- Found 73 SearXNG instance, used 5 --
+https://example.net/result
 ```
 
-The `code` property is also accepted as an alias for `command` (type 1) or `indexJs` (type 2).
+## Read example
 
-Submitted source is evaluated inside an async function. Top-level `await` is supported. ES module `import` / `export` statements are not supported in this first version.
-
-Successful response:
-
-```json
-{
-  "ok": true,
-  "type": 1,
-  "result": 42,
-  "stdout": "hello",
-  "stderr": "",
-  "executionTimeMs": 12
-}
+```text
+https://YOUR-WORKER.workers.dev/?read=https%3A%2F%2Fexample.com
 ```
 
-Errors return `{ "ok": false, "error": "..." }`.
+Output shape:
 
-### Limits
-
-| Resource | Limit |
-| --- | ---: |
-| Request JSON body | 512 KB |
-| Response JSON body | 1 MB |
-| Execution deadline | 5 seconds |
-| QuickJS heap per request | 32 MB |
-| QuickJS stack per request | 512 KB |
-| Outbound fetch response body | 1 MB |
-| Redirects | 3 maximum |
-
-The QuickJS WebAssembly module is initialized once per Node process, but every API request receives a new QuickJS context. Node's HTTP server can reuse its Cloud Run instance between requests.
-
-### Available guest APIs
-
-- Standard QuickJS JavaScript built-ins.
-- `console.log/info/debug` captured in `stdout`.
-- `console.warn/error` captured in `stderr`.
-- `fetch(url, init)` for HTTP and HTTPS.
-- No Node.js `process`, `require`, filesystem, shell, browser, or DOM APIs are exposed to guest JavaScript.
-
-The fetch implementation supports common HTTP methods, string/JSON request bodies, `text()`, `json()`, and basic response header access. It is not a full WHATWG Fetch implementation: streams, FormData, Blob, cookies, WebSockets, and browser CORS behavior are not implemented.
-
-## Authentication
-
-Set the environment variable `API_TOKEN` to require this header on `POST /api`:
-
-```
-Authorization: Bearer YOUR_TOKEN
+```text
+Website title: Example Domain
+Website short desc: Example domain description
+Website ip: 93.184.216.34
+-- Text grabbed --
+Example Domain
+This domain is for use in illustrative examples...
 ```
 
-The `/health` endpoint remains public. If `API_TOKEN` is unset, the execution endpoint has no application-level authentication. Never commit a real token to Git; use Google Secret Manager or another secret store.
+The number of discovered SearXNG instances and returned URLs depends on the live instance directory and which instances respond during a request.
 
-## Run locally
+## Request behavior
 
-Requires Node.js 22 or newer.
+- GET only; use either search or read per request.
+- Application wall-clock budget is approximately 5 seconds.
+- Search providers are queried independently. Results from successful providers are kept even if another provider fails.
+- No search/read result cache or persistent result storage is used.
+- Read text is capped at 60,000 characters.
+- Search HTML parsing is capped at 350 KB per provider.
+- If a provider fails, its section is shown as Empty and includes an HTTP error code when one is available. The whole search does not fail just because one provider fails.
+
+## Search implementation
+
+Google, Bing, DuckDuckGo, and SearXNG are requested as HTML pages with browser-like request headers. SearXNG instances are discovered from the public searx.space instance directory, then their normal HTML search pages are parsed. The SearXNG JSON search API is not used.
+
+Search engines may block automated requests, change their HTML, show CAPTCHAs, or rate-limit shared Worker egress IPs. The output is best-effort, not a guarantee that every engine will return results on every request.
+
+## Read implementation and headless browser
+
+The default reader uses Cloudflare Workers Fetch plus lightweight HTML parsing. It does not execute website JavaScript. It prefers main/article text and otherwise extracts text from the fetched HTML.
+
+An optional Cloudflare Browser Run binding is supported for pages that block ordinary fetches or return almost no static text. When configured, the Worker can retry the page using Puppeteer connected to Cloudflare-managed Chromium.
+
+**Chromium/Blink is not compiled into worker.js.** Browser Run is a separate managed browser service. Cloudflare's current Free allowance is 10 browser-minutes per day and up to three concurrent browser sessions; there are also browser-start rate limits. It is not unlimited free headless browsing. See:
+- https://developers.cloudflare.com/browser-run/limits/
+- https://developers.cloudflare.com/browser-run/pricing/
+
+Without the Browser Run binding, normal HTTP read/search still works. JavaScript-heavy and bot-protected sites may return incomplete text.
+
+## Security notes
+
+- Only HTTP and HTTPS URLs are accepted for read.
+- URL credentials, localhost, common private IPv4 ranges, local hostnames, and DNS answers in private IPv4 ranges are blocked.
+- This is best-effort SSRF protection, not a network-level egress firewall. DNS rebinding and advanced IPv6/mapped-address cases require stronger controls.
+- Do not expose an unrestricted public proxy to unknown users. Add authentication, per-client quotas, and rate limits if the endpoint will be widely shared.
+- Avoid putting secrets in query strings because URLs can appear in logs and browser history.
+
+## Build a single worker.js with GitHub Actions
+
+Requires Node.js 22+ for local builds.
 
 ```bash
 npm install
-npm run check
-npm test
-npm start
+npm run ci
 ```
 
-The service listens on port 8080 by default.
+On each push to main, GitHub Actions:
+1. Checks JavaScript syntax.
+2. Runs parser/security tests.
+3. Bundles the complete Worker into one file named worker.js.
+4. Uploads the file as the artifact `wramework-read-tool-worker`.
 
-Health check:
+To download it:
+1. Open the repository Actions tab.
+2. Open the latest successful Build Worker run.
+3. Download the `wramework-read-tool-worker` artifact.
+4. Extract worker.js.
+
+The bundle is JavaScript, not a Chromium/WASM binary. No browser engine is compiled into it.
+
+## Deploy to Cloudflare Workers
+
+### Dashboard upload
+
+1. Open https://dash.cloudflare.com/ and go to Workers & Pages.
+2. Create a Worker.
+3. Choose Edit code / Upload and provide the generated worker.js.
+4. Deploy.
+5. Test:
+   - `https://YOUR-WORKER.workers.dev/?search=minecraft`
+   - `https://YOUR-WORKER.workers.dev/?read=https%3A%2F%2Fexample.com`
+
+### Wrangler
+
+The included wrangler.toml declares the optional Browser Run binding named BROWSER. To use the binding, enable Browser Run for the account and keep the binding configuration. If you do not want Browser Run, remove the browser binding block from wrangler.toml before deploying.
+
+After downloading the Actions artifact into the repository root:
 
 ```bash
-curl http://localhost:8080/health
+npm install
+npx wrangler deploy
 ```
-
-Execute code:
-
-```bash
-curl -s http://localhost:8080/api \
-  -H 'content-type: application/json' \
-  -d '{"type":1,"command":"console.log(\"hello\"); return 6 * 7;"}'
-```
-
-If `API_TOKEN` is set, add `-H 'authorization: Bearer YOUR_TOKEN'`.
-
-## Deploy to Google Cloud Run
-
-1. Select a Google Cloud project and enable Cloud Run and Cloud Build.
-2. From the repository root, run:
-
-```bash
-gcloud run deploy wrameworkpiston \
-  --source . \
-  --region asia-southeast1 \
-  --concurrency 1 \
-  --cpu 1 \
-  --memory 512Mi \
-  --timeout 10s \
-  --min 0
-```
-
-3. Configure `API_TOKEN` through Secret Manager before allowing public traffic. For a private service, use Cloud Run IAM and omit public access.
-
-The Cloud Run request timeout is an infrastructure ceiling, not a guarantee of end-to-end latency. Cold starts and network fetches add latency. Billing, free-tier eligibility, and payment-method requirements depend on the Google Cloud account and current terms; this project does not guarantee no-card deployment.
-
-### Production checklist
-
-- Require `API_TOKEN` or Cloud Run IAM.
-- Put rate limits and per-caller quotas in front of execution.
-- Set a maximum instance count appropriate to your budget.
-- Keep ingress and outbound network access as restricted as possible.
-- Monitor memory, latency, errors, and outbound traffic.
-- Do not treat the application SSRF filter as a replacement for network egress controls.
-
-## Checks
-
-GitHub Actions runs `npm run check` and `npm test` on pushes and pull requests to `main`.
 
 ## License
 
-MIT.
+MIT
