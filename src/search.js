@@ -110,6 +110,10 @@ async function searchInstance(instance,query,deadline){
   const title=(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]||"")
    .replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim().slice(0,80);
   const challenge=/anubis|captcha|verify you are human|bot detection|access denied|making sure.{0,40}not to be a bot|oh noes/i.test(html.slice(0,20000));
+  const articles=(html.match(/<article\\b/gi)||[]).length;
+  const resultClasses=(html.match(/class=["'][^"']*\\bresult(?:[-_\\s]|["'])/gi)||[]).length;
+  const headings=(html.match(/<h[1-6]\\b/gi)||[]).length;
+  const anchors=(html.match(/<a\\b/gi)||[]).length;
   // Never expose anti-bot/challenge navigation links as search results.
   const urls=challenge?[]:parseSearchResults(html,"searx",meta.url||url,20);
   return{
@@ -117,6 +121,8 @@ async function searchInstance(instance,query,deadline){
    urls,
    error:"",
    diag:"HTTP "+meta.status+" | "+meta.bytes+" bytes | "+(title||"no title")+
+    " | articles "+articles+" | result classes "+resultClasses+
+    " | headings "+headings+" | anchors "+anchors+
     " | URLs "+urls.length+(challenge?" | blocked by anti-bot challenge":"")
   };
  }catch(error){
