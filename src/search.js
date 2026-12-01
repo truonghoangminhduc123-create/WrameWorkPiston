@@ -99,11 +99,13 @@ export async function searchWeb(query,deadline){
  // Independent public HTML search pages. No search API keys or JSON APIs.
  const engines=[
   {name:"DuckDuckGo HTML",origin:"https://html.duckduckgo.com",path:"/html/",parser:"duckduckgo"},
-  {name:"DuckDuckGo Lite",origin:"https://lite.duckduckgo.com",path:"/lite/",parser:"generic"},
+  {name:"DuckDuckGo Lite",origin:"https://lite.duckduckgo.com",path:"/lite/",parser:"duckduckgo-lite"},
   {name:"Bing HTML",origin:"https://www.bing.com",path:"/search",parser:"bing"},
   {name:"Brave Search HTML",origin:"https://search.brave.com",path:"/search",parser:"brave"},
   {name:"Google HTML",origin:"https://www.google.com",path:"/search",parser:"google"},
-  {name:"Yahoo HTML",origin:"https://search.yahoo.com",path:"/search",parser:"yahoo"}
+  {name:"Yahoo HTML",origin:"https://search.yahoo.com",path:"/search",parser:"yahoo"},
+  {name:"Mojeek HTML",origin:"https://www.mojeek.com",path:"/search",parser:"generic"},
+  {name:"Ecosia HTML",origin:"https://www.ecosia.org",path:"/search",parser:"generic"}
  ];
  const direct=await Promise.allSettled(engines.map(e=>searchDirect(e,q,deadline)));
  const directResults=direct.map((x,i)=>x.status==="fulfilled"?x.value:{name:engines[i].name,urls:[],diag:"request failed"});
@@ -122,7 +124,7 @@ export async function searchWeb(query,deadline){
   const output=[
    'Search "'+q.replace(/"/g,'\\"')+'" | '+elapsed+" seconds",
    "-- Search sources --",
-   "HTML engines: DuckDuckGo HTML, DuckDuckGo Lite, Bing, Brave, Google, Yahoo.",
+   "HTML engines: DuckDuckGo HTML/Lite, Bing, Brave, Google, Yahoo, Mojeek, Ecosia.",
    "SearXNG directory: "+total+" listed; "+healthy+" healthy HTTPS clearnet; tried "+directory.list.length+".",
    directory.error?"SearXNG discovery: "+directory.error:"",
    "-- Results --",
